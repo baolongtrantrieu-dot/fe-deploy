@@ -3,17 +3,19 @@ import { Search, Plus, Edit, Trash2, Bell, CheckCircle, XCircle } from 'lucide-r
 import { useSystemNotification } from '../../context/SystemNotificationContext';
 
 const StaffNotifications = () => {
-  const { notifications, addNotification, updateNotification, deleteNotification, toggleNotificationActive } = useSystemNotification();
+  const { notifications, broadcastNotifications, addNotification, updateNotification, deleteNotification, toggleNotificationActive } = useSystemNotification();
   const [searchQuery, setSearchQuery] = useState('');
+  const [filterScope, setFilterScope] = useState('broadcast'); // 'broadcast' | 'all'
   
   // Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingNotification, setEditingNotification] = useState(null);
   const [formData, setFormData] = useState({ title: '', content: '', type: 'general', url: '/' });
 
-  const filteredData = notifications.filter(item => 
-    item.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    item.content.toLowerCase().includes(searchQuery.toLowerCase())
+  const sourceList = filterScope === 'broadcast' ? broadcastNotifications : notifications;
+  const filteredData = sourceList.filter(item => 
+    (item.title || '').toLowerCase().includes(searchQuery.toLowerCase()) || 
+    (item.content || '').toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const handleOpenModal = (notification = null) => {
@@ -63,6 +65,13 @@ const StaffNotifications = () => {
       case 'promotion': return 'Khuyến mãi';
       case 'system': return 'Hệ thống';
       case 'handbook': return 'Cẩm nang';
+      case 'order': return 'Đơn hàng';
+      case 'order_request': return 'Yêu cầu xác nhận đơn';
+      case 'forum_react': return 'Tương tác diễn đàn';
+      case 'forum_reply':
+      case 'forum_comment': return 'Phản hồi diễn đàn';
+      case 'forum_post': return 'Duyệt bài diễn đàn';
+      case 'forum_report': return 'Báo cáo vi phạm';
       default: return 'Thông báo chung';
     }
   };
@@ -85,16 +94,42 @@ const StaffNotifications = () => {
         </button>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 mb-8 max-w-2xl">
-        <div className="relative">
-          <input
-            type="text"
-            placeholder="Tìm kiếm thông báo..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-lg py-3 pl-12 pr-4 outline-none focus:ring-2 focus:ring-primary border border-gray-200 dark:border-gray-700 transition-all"
-          />
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div className="bg-white dark:bg-gray-800 p-4 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 flex-1 max-w-2xl">
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Tìm kiếm thông báo..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white rounded-lg py-3 pl-12 pr-4 outline-none focus:ring-2 focus:ring-primary border border-gray-200 dark:border-gray-700 transition-all"
+            />
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setFilterScope('broadcast')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+              filterScope === 'broadcast'
+                ? 'bg-primary text-white shadow-sm'
+                : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700'
+            }`}
+          >
+            Thông báo phát chung ({broadcastNotifications.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterScope('all')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold transition-colors cursor-pointer ${
+              filterScope === 'all'
+                ? 'bg-primary text-white shadow-sm'
+                : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700'
+            }`}
+          >
+            Tất cả thông báo ({notifications.length})
+          </button>
         </div>
       </div>
 

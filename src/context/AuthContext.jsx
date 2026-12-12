@@ -6,17 +6,10 @@ const AuthContext = createContext();
 
 export const useAuth = () => useContext(AuthContext);
 
-export const AuthProvider = ({ children }) => {
-  const { showNotification } = useNotification();
-  
-  const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('yggdrasil_user');
-    return savedUser ? JSON.parse(savedUser) : null;
-  });
-
-  const [usersList, setUsersList] = useState(() => {
-    const saved = localStorage.getItem('yggdrasil_users_list');
-    if (saved) {
+const loadUsersList = () => {
+  const saved = localStorage.getItem('yggdrasil_users_list');
+  if (saved) {
+    try {
       const parsed = JSON.parse(saved);
       const merged = [...parsed];
       mockUsers.forEach(mu => {
@@ -26,12 +19,43 @@ export const AuthProvider = ({ children }) => {
       });
       localStorage.setItem('yggdrasil_users_list', JSON.stringify(merged));
       return merged;
+    } catch {
+      return mockUsers;
     }
-    return mockUsers;
+  }
+  return mockUsers;
+};
+
+export const AuthProvider = ({ children }) => {
+  const { showNotification } = useNotification();
+  
+  const [user, setUser] = useState(() => {
+    const savedUser = localStorage.getItem('yggdrasil_user');
+    if (!savedUser) return null;
+    try {
+      const parsed = JSON.parse(savedUser);
+      const { password: _pwd, ...cleanUser } = parsed;
+      return cleanUser;
+    } catch {
+      return null;
+    }
   });
 
+  const [usersList, setUsersList] = useState(() => loadUsersList());
+
+  useEffect(() => {
+    const handleStorage = (e) => {
+      if (e.key === 'yggdrasil_users_list') {
+        setUsersList(loadUsersList());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   const register = (name, email, phone, password) => {
-    if (usersList.some(u => u.email.toLowerCase() === email.toLowerCase())) {
+    const latestUsers = loadUsersList();
+    if (latestUsers.some(u => u.email.toLowerCase() === email.toLowerCase())) {
       showNotification({ type: 'error', message: 'Email này đã được sử dụng!' });
       return false;
     }
@@ -44,7 +68,7 @@ export const AuthProvider = ({ children }) => {
       role: 'Customer',
       avatar: `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(name)}`
     };
-    const updatedList = [...usersList, newUser];
+    const updatedList = [...latestUsers, newUser];
     setUsersList(updatedList);
     localStorage.setItem('yggdrasil_users_list', JSON.stringify(updatedList));
 
@@ -76,10 +100,14 @@ export const AuthProvider = ({ children }) => {
   };
 
   const login = (email, password) => {
-    const foundUser = usersList.find(u => u.email === email && u.password === password);
+    const latestUsers = loadUsersList();
+    setUsersList(latestUsers);
+    const foundUser = latestUsers.find(
+      u => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password
+    );
     if (foundUser) {
       // Exclude password from saved state
-      const { password, ...userWithoutPassword } = foundUser;
+      const { password: _pwd, ...userWithoutPassword } = foundUser;
       setUser(userWithoutPassword);
       localStorage.setItem('yggdrasil_user', JSON.stringify(userWithoutPassword));
       showNotification({ type: 'success', message: 'Đăng nhập thành công!' });
@@ -95,19 +123,39 @@ export const AuthProvider = ({ children }) => {
     showNotification({ type: 'success', message: 'Đã đăng xuất' });
   };
 
+  const verifyPassword = (passwordToCheck) => {
+    if (!user) return false;
+    const latestUsers = loadUsersList();
+    const record = latestUsers.find(u => u.id === user.id || u.email === user.email);
+    if (!record) return false;
+    return record.password === passwordToCheck;
+  };
+
   const updateProfile = (updatedData) => {
-    const newUser = { ...user, ...updatedData };
+    if (!user) return;
+    const { password, ...safeProfileFields } = updatedData;
+    const newUser = { ...user, ...safeProfileFields };
     setUser(newUser);
     localStorage.setItem('yggdrasil_user', JSON.stringify(newUser));
     
-    // Also sync in the users list
-    const updatedList = usersList.map(u => u.id === user.id ? { ...u, ...updatedData } : u);
+    // Also sync in the users list (preserving/updating password there)
+    const latestUsers = loadUsersList();
+    const updatedList = latestUsers.map(u => {
+      if (u.id === user.id) {
+        return {
+          ...u,
+          ...safeProfileFields,
+          ...(password ? { password } : {})
+        };
+      }
+      return u;
+    });
     setUsersList(updatedList);
     localStorage.setItem('yggdrasil_users_list', JSON.stringify(updatedList));
   };
 
   return (
-    <AuthContext.Provider value={{ user, usersList, login, logout, register, updateProfile }}>
+    <AuthContext.Provider value={{ user, usersList, login, logout, register, updateProfile, verifyPassword }}>
       {children}
     </AuthContext.Provider>
   );

@@ -23,35 +23,35 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <NotificationProvider>
       <AuthProvider>
-        <CustomerProvider>
-          <StaffProvider>
-            <ProductProvider>
-              <ContentProvider>
-                <CartProvider>
-                  <WishlistProvider>
-                    <OrderProvider>
-                      <ForumProvider>
-                        <PromotionProvider>
-                          <BannerProvider>
-                            <HeroBannerProvider>
-                              <PopupProvider>
-                                <BrowserRouter>
-                                  <SystemNotificationProvider>
+        <SystemNotificationProvider>
+          <CustomerProvider>
+            <StaffProvider>
+              <ProductProvider>
+                <ContentProvider>
+                  <CartProvider>
+                    <WishlistProvider>
+                      <OrderProvider>
+                        <ForumProvider>
+                          <PromotionProvider>
+                            <BannerProvider>
+                              <HeroBannerProvider>
+                                <PopupProvider>
+                                  <BrowserRouter>
                                     <App />
-                                  </SystemNotificationProvider>
-                                </BrowserRouter>
-                              </PopupProvider>
-                            </HeroBannerProvider>
-                          </BannerProvider>
-                        </PromotionProvider>
-                      </ForumProvider>
-                    </OrderProvider>
-                  </WishlistProvider>
-                </CartProvider>
-              </ContentProvider>
-            </ProductProvider>
-          </StaffProvider>
-        </CustomerProvider>
+                                  </BrowserRouter>
+                                </PopupProvider>
+                              </HeroBannerProvider>
+                            </BannerProvider>
+                          </PromotionProvider>
+                        </ForumProvider>
+                      </OrderProvider>
+                    </WishlistProvider>
+                  </CartProvider>
+                </ContentProvider>
+              </ProductProvider>
+            </StaffProvider>
+          </CustomerProvider>
+        </SystemNotificationProvider>
       </AuthProvider>
     </NotificationProvider>
   </React.StrictMode>,

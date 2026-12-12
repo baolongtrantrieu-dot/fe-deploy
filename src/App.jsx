@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import CustomerLayout from './layouts/CustomerLayout'
 import ManagerLayout from './layouts/ManagerLayout'
 import StaffLayout from './layouts/StaffLayout'
@@ -79,6 +79,7 @@ function App() {
         <Route path="news" element={<StaffNews />} />
         <Route path="notifications" element={<StaffNotifications />} />
         <Route path="settings/profile" element={<StaffProfile />} />
+        <Route path="profile-edit" element={<Navigate to="/staff/settings/profile" replace />} />
       </Route>
     </Routes>
     </>

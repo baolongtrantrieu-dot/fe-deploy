@@ -71,7 +71,7 @@ const ManagerDashboard = () => {
 
   const { promotions, addPromotion, updatePromotion, deletePromotion, togglePromotionStatus } = usePromotion();
   const { showNotification } = useNotification();
-  const { user, updateProfile } = useAuth();
+  const { user, updateProfile, verifyPassword } = useAuth();
   const { popupSettings, updatePopup } = usePopup();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -1583,19 +1583,34 @@ const ManagerDashboard = () => {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (newPassword && newPassword !== confirmPassword) {
-                  showNotification({ type: 'error', message: 'Mật khẩu mới nhập lại không khớp!' });
-                  return;
-                }
                 if (!isValidEmail(profileEmail)) {
                   showNotification({ type: 'error', message: 'Vui lòng nhập địa chỉ email hợp lệ.' });
                   return;
+                }
+                if (newPassword || oldPassword || confirmPassword) {
+                  if (!oldPassword) {
+                    showNotification({ type: 'error', message: 'Vui lòng nhập mật khẩu cũ để đổi mật khẩu.' });
+                    return;
+                  }
+                  if (!verifyPassword(oldPassword)) {
+                    showNotification({ type: 'error', message: 'Mật khẩu cũ không chính xác!' });
+                    return;
+                  }
+                  if (newPassword.length < 6) {
+                    showNotification({ type: 'error', message: 'Mật khẩu mới phải có ít nhất 6 ký tự.' });
+                    return;
+                  }
+                  if (newPassword !== confirmPassword) {
+                    showNotification({ type: 'error', message: 'Mật khẩu mới nhập lại không khớp!' });
+                    return;
+                  }
                 }
                 updateProfile({
                   name: profileName,
                   email: profileEmail,
                   avatar: profileAvatar,
-                  phone: profilePhone
+                  phone: profilePhone,
+                  ...(newPassword ? { password: newPassword } : {})
                 });
                 showNotification({ type: 'success', message: 'Cập nhật hồ sơ cá nhân thành công!' });
                 setOldPassword('');

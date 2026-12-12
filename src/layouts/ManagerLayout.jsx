@@ -21,19 +21,10 @@ import {
   Home
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import DashboardNotificationBell from '../components/DashboardNotificationBell';
 
 const ManagerLayout = () => {
   const { user, logout } = useAuth();
-
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-  
-  if (user.role === 'Staff') {
-    return <Navigate to="/staff" replace />;
-  } else if (user.role === 'Customer') {
-    return <Navigate to="/" replace />;
-  }
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -145,6 +136,16 @@ const ManagerLayout = () => {
       }
     });
   }, [currentTab]);
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  
+  if (user.role === 'Staff') {
+    return <Navigate to="/staff" replace />;
+  } else if (user.role === 'Customer') {
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden text-gray-800 dark:text-gray-200 transition-colors duration-300">
@@ -292,16 +293,18 @@ const ManagerLayout = () => {
           </div>
           
           {/* Admin User Profile */}
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-4">
+            <DashboardNotificationBell />
             
-            <div className="hidden w-px h-6 bg-neutral-800"></div>
+            <div className="w-px h-6 bg-neutral-800"></div>
 
             <button 
+              type="button"
               onClick={() => handleTabClick('profile-edit')}
               className="flex items-center gap-3 hover:opacity-85 transition-opacity text-left outline-none cursor-pointer"
               title="Chỉnh sửa hồ sơ cá nhân"
             >
-              <div className="w-12 h-12 rounded-full bg-primary text-white flex items-center justify-center font-bold overflow-hidden shadow-md border-2 border-neutral-700 shrink-0">
+              <div className="w-11 h-11 rounded-full bg-primary text-white flex items-center justify-center font-bold overflow-hidden shadow-md border-2 border-neutral-700 shrink-0">
                 {user?.avatar ? (
                   <img src={user.avatar} alt="Admin Avatar" className="w-full h-full object-cover" />
                 ) : (

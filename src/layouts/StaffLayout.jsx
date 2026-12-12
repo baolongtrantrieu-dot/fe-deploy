@@ -1,13 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Outlet, Link, useLocation, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
+import { Outlet, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
-  Package, 
   ShoppingCart, 
   Users, 
   MessageSquare, 
-  Gift, 
-  BarChart3, 
   Settings, 
   LogOut, 
   ChevronDown, 
@@ -22,22 +19,17 @@ import {
   Home
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useOrders } from '../context/OrderContext';
+import { useForum } from '../context/ForumContext';
+import DashboardNotificationBell from '../components/DashboardNotificationBell';
 
 const StaffLayout = () => {
   const { user, logout } = useAuth();
-  
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-  
-  if (user.role === 'Manager') {
-    return <Navigate to="/manager" replace />;
-  } else if (user.role === 'Customer') {
-    return <Navigate to="/" replace />;
-  }
-
+  const { pendingOrdersCount } = useOrders();
+  const { pendingPosts } = useForum();
   const location = useLocation();
   const navigate = useNavigate();
+
   const currentPath = location.pathname;
   const currentFullPath = location.pathname + location.search;
   
@@ -58,10 +50,6 @@ const StaffLayout = () => {
     settings: false,
   });
 
-  const toggleGroup = (group) => {
-    setOpenGroups(prev => ({ ...prev, [group]: !prev[group] }));
-  };
-
   const menuGroups = [
     {
       id: 'dashboard',
@@ -73,9 +61,10 @@ const StaffLayout = () => {
       id: 'orders',
       label: 'Quản lý đơn hàng',
       icon: ShoppingCart,
+      badge: pendingOrdersCount,
       subItems: [
         { label: 'Tất cả đơn hàng', path: '/staff/orders?tab=orders-all' },
-        { label: 'Đơn chờ xác nhận', path: '/staff/orders?tab=orders-pending' },
+        { label: 'Đơn chờ xác nhận', path: '/staff/orders?tab=orders-pending', badge: pendingOrdersCount },
         { label: 'Đang giao', path: '/staff/orders?tab=orders-shipping' },
         { label: 'Hoàn thành', path: '/staff/orders?tab=orders-completed' },
         { label: 'Đã hủy', path: '/staff/orders?tab=orders-cancelled' }
@@ -93,8 +82,9 @@ const StaffLayout = () => {
       id: 'forum',
       label: 'Quản lý diễn đàn',
       icon: MessageSquare,
+      badge: pendingPosts.length,
       subItems: [
-        { label: 'Duyệt bài viết', path: '/staff/forum/posts' },
+        { label: 'Duyệt bài viết', path: '/staff/forum/posts', badge: pendingPosts.length },
         { label: 'Quản lý bình luận', path: '/staff/forum/comments' },
         { label: 'Báo cáo vi phạm', path: '/staff/forum/reports' }
       ]
@@ -127,16 +117,6 @@ const StaffLayout = () => {
     }
   ];
 
-  const handleTabClick = (path) => {
-    navigate(path);
-    setIsMobileOpen(false);
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
-  };
-
   useEffect(() => {
     menuGroups.forEach(group => {
       if (group.subItems) {
@@ -147,6 +127,30 @@ const StaffLayout = () => {
       }
     });
   }, [currentFullPath, currentPath]);
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  
+  if (user.role === 'Manager') {
+    return <Navigate to="/manager" replace />;
+  } else if (user.role === 'Customer') {
+    return <Navigate to="/" replace />;
+  }
+
+  const toggleGroup = (group) => {
+    setOpenGroups(prev => ({ ...prev, [group]: !prev[group] }));
+  };
+
+  const handleTabClick = (path) => {
+    navigate(path);
+    setIsMobileOpen(false);
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
 
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden text-gray-800 dark:text-gray-200 transition-colors duration-300">
@@ -189,10 +193,10 @@ const StaffLayout = () => {
                 <button
                   key={group.id}
                   onClick={() => handleTabClick(group.path)}
-                  className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-base font-semibold transition-all ${
+                  className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-base font-semibold transition-all cursor-pointer ${
                     isActive 
                       ? 'bg-primary text-white shadow-sm shadow-primary/25' 
-                      : 'text-gray-350 hover:bg-neutral-800 hover:text-white'
+                      : 'text-gray-300 hover:bg-neutral-800 hover:text-white'
                   }`}
                 >
                   <Icon size={20} />
@@ -209,17 +213,24 @@ const StaffLayout = () => {
               <div key={group.id} className="space-y-1.5">
                 <button
                   onClick={() => toggleGroup(group.id)}
-                  className={`w-full flex items-center justify-between px-3 py-3 rounded-lg text-base font-semibold transition-all ${
+                  className={`w-full flex items-center justify-between px-3 py-3 rounded-lg text-base font-semibold transition-all cursor-pointer ${
                     hasActiveSub 
                       ? 'text-white font-bold bg-neutral-800' 
-                      : 'text-gray-355 hover:bg-neutral-800 hover:text-white'
+                      : 'text-gray-300 hover:bg-neutral-800 hover:text-white'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <Icon size={20} />
-                    <span>{group.label}</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon size={20} className="shrink-0" />
+                    <span className="truncate">{group.label}</span>
                   </div>
-                  {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {group.badge > 0 && (
+                      <span className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
+                        {group.badge}
+                      </span>
+                    )}
+                    {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </div>
                 </button>
                 
                 {isOpen && (
@@ -230,13 +241,18 @@ const StaffLayout = () => {
                         <button
                           key={sub.path}
                           onClick={() => handleTabClick(sub.path)}
-                          className={`w-full text-left py-2 px-3 rounded-md text-sm font-medium transition-colors block ${
+                          className={`w-full text-left py-2 px-3 rounded-md text-sm font-medium transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                             isSubActive 
-                              ? 'text-primary dark:text-emerald-450 font-bold bg-primary/10' 
+                              ? 'text-primary dark:text-emerald-400 font-bold bg-primary/10' 
                               : 'text-gray-400 hover:text-white hover:bg-neutral-800/40'
                           }`}
                         >
-                          {sub.label}
+                          <span className="truncate">{sub.label}</span>
+                          {sub.badge > 0 && (
+                            <span className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center shrink-0">
+                              {sub.badge}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -258,7 +274,7 @@ const StaffLayout = () => {
           </Link>
           <button 
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-3 text-red-400 hover:text-red-350 hover:bg-red-950/20 rounded-lg transition-colors text-base font-semibold"
+            className="w-full flex items-center gap-3 px-3 py-3 text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-colors text-base font-semibold cursor-pointer"
           >
             <LogOut size={20} />
             <span>Đăng xuất</span>
@@ -292,29 +308,31 @@ const StaffLayout = () => {
             </div>
           </div>
           
-          {/* Admin User Profile */}
-          <div className="flex items-center gap-5">
-            
+          {/* Staff Notifications & Profile */}
+          <div className="flex items-center gap-4">
+            <DashboardNotificationBell />
+
             <div className="w-px h-6 bg-neutral-800"></div>
 
             <button 
-              onClick={() => handleTabClick('profile-edit')}
+              type="button"
+              onClick={() => handleTabClick('/staff/settings/profile')}
               className="flex items-center gap-3 hover:opacity-85 transition-opacity text-left outline-none cursor-pointer"
               title="Chỉnh sửa hồ sơ cá nhân"
             >
-              <div className="w-12 h-12 rounded-full bg-primary text-white flex items-center justify-center font-bold overflow-hidden shadow-md border-2 border-neutral-700 shrink-0">
+              <div className="w-11 h-11 rounded-full bg-primary text-white flex items-center justify-center font-bold overflow-hidden shadow-md border-2 border-neutral-700 shrink-0">
                 {user?.avatar ? (
-                  <img src={user.avatar} alt="Admin Avatar" className="w-full h-full object-cover" />
+                  <img src={user.avatar} alt="Staff Avatar" className="w-full h-full object-cover" />
                 ) : (
-                  user?.name?.charAt(0) || 'A'
+                  user?.name?.charAt(0) || 'S'
                 )}
               </div>
               <div className="text-left hidden sm:block">
                 <span className="block text-sm font-bold text-white leading-tight">
-                  {user?.name || 'Quản trị viên'}
+                  {user?.name || 'Nhân viên'}
                 </span>
                 <span className="block text-xs text-gray-400 font-medium mt-0.5">
-                  {user?.role || 'Administrator'}
+                  {user?.role || 'Staff'}
                 </span>
               </div>
             </button>

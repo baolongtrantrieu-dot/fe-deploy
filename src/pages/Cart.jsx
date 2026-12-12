@@ -24,6 +24,9 @@ const Cart = () => {
     if (user) {
       setReceiverName(user.name || '');
       setReceiverPhone(user.phone || '');
+      if (user.address) {
+        setReceiverAddress(prev => prev || user.address);
+      }
     }
   }, [user]);
 
@@ -55,26 +58,27 @@ const Cart = () => {
     }
 
     // Tiến hành gọi hàm lưu đơn hàng
-    addOrder({
-      customerName: receiverName,
+    const createdOrder = addOrder({
+      customerId: user.id,
+      customerName: receiverName.trim(),
       customerEmail: user.email,
-      customerPhone: receiverPhone,
-      shippingAddress: receiverAddress,
+      customerPhone: receiverPhone.trim(),
+      shippingAddress: receiverAddress.trim(),
       paymentMethod: paymentMethod,
       total: total,
       items: cartItems.map(item => ({
         id: item.id,
         name: item.name,
         price: item.price,
-        quantity: item.quantity,
+        quantity: parseInt(item.quantity, 10) || 1,
         image: item.image,
         category: item.category
       }))
     });
 
-    showNotification({ type: 'success', message: 'Đặt hàng thành công!' });
+    showNotification({ type: 'success', message: `Đặt hàng thành công! Mã đơn ${createdOrder.id} đã được gửi tới nhân viên để xác nhận.` });
     clearCart();
-    navigate('/orders');
+    navigate(`/orders?orderId=${createdOrder.id}`);
   };
 
   return (

@@ -15,7 +15,7 @@ const AddToCartModal = ({ isOpen, onClose, product, onConfirm, cartItems }) => {
 
   if (!isOpen || !product) return null;
 
-  const maxStock = product.stock || 0;
+  const maxStock = typeof product.stock === 'number' ? product.stock : 100;
   const cartItem = cartItems?.find(item => item.id === product.id);
   const inCartQty = cartItem ? cartItem.quantity : 0;
 

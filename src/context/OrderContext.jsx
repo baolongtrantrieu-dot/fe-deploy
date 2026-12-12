@@ -1,4 +1,8 @@
-import { createContext, useState, useContext, useEffect } from 'react';
+import { createContext, useState, useContext, useEffect, useCallback, useMemo } from 'react';
+import { useSystemNotification } from './SystemNotificationContext';
+
+const STORAGE_KEY = 'yggdrasil_orders';
+const SYNC_EVENT = 'orders_updated';
 
 const OrderContext = createContext();
 
@@ -8,6 +12,7 @@ export const useOrders = () => useContext(OrderContext);
 const initialOrders = [
   {
     id: 'YG-2026-1024',
+    customerId: 'u1',
     customerName: 'Customer Yggdrasil',
     customerEmail: 'customer@yggdrasil.com',
     customerPhone: '08357757501',
@@ -23,6 +28,7 @@ const initialOrders = [
   },
   {
     id: 'YG-2026-1023',
+    customerId: 'u1',
     customerName: 'Customer Yggdrasil',
     customerEmail: 'customer@yggdrasil.com',
     customerPhone: '08357757501',
@@ -96,21 +102,102 @@ const initialOrders = [
   }
 ];
 
-export const OrderProvider = ({ children }) => {
-  const [orders, setOrders] = useState(() => {
-    const saved = localStorage.getItem('yggdrasil_orders');
-    return saved ? JSON.parse(saved) : initialOrders;
-  });
+const readOrdersFromStorage = () => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(initialOrders));
+      return initialOrders;
+    }
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed : initialOrders;
+  } catch {
+    return initialOrders;
+  }
+};
 
+const persistOrders = (list) => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    window.dispatchEvent(new Event(SYNC_EVENT));
+  } catch (err) {
+    console.error('Failed to persist orders:', err);
+  }
+};
+
+const generateNextOrderId = (existingOrders) => {
+  let maxNumber = 1024;
+  existingOrders.forEach(order => {
+    const match = typeof order.id === 'string' && order.id.match(/(\d+)$/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!Number.isNaN(num) && num > maxNumber) {
+        maxNumber = num;
+      }
+    }
+  });
+  return `YG-2026-${maxNumber + 1}`;
+};
+
+const buildStatusNotification = (order, newStatus) => {
+  const totalStr = (order.total || 0).toLocaleString('vi-VN');
+  switch (newStatus) {
+    case 'Đang đóng gói':
+      return {
+        title: `Đơn hàng #${order.id} đã được xác nhận`,
+        content: `Nhân viên đã xác nhận đơn hàng trị giá ${totalStr} ₫ của bạn và đang chuẩn bị đóng gói.`
+      };
+    case 'Đang giao hàng':
+    case 'Đang giao':
+      return {
+        title: `Đơn hàng #${order.id} đang được giao`,
+        content: `Đơn hàng của bạn đang trên đường giao đến ${order.shippingAddress || 'địa chỉ nhận hàng'}.`
+      };
+    case 'Đã giao thành công':
+    case 'Hoàn thành':
+      return {
+        title: `Đơn hàng #${order.id} đã giao thành công`,
+        content: `Đơn hàng trị giá ${totalStr} ₫ đã hoàn tất. Cảm ơn bạn đã tin tưởng mua sắm tại Yggdrasil!`
+      };
+    case 'Đã hủy':
+      return {
+        title: `Đơn hàng #${order.id} đã bị hủy`,
+        content: `Đơn hàng #${order.id} đã được cập nhật sang trạng thái Đã hủy.`
+      };
+    default:
+      return {
+        title: `Cập nhật đơn hàng #${order.id}`,
+        content: `Trạng thái đơn hàng của bạn vừa chuyển sang: ${newStatus}.`
+      };
+  }
+};
+
+export const OrderProvider = ({ children }) => {
+  const { addNotification } = useSystemNotification();
+  const [orders, setOrders] = useState(() => readOrdersFromStorage());
+
+  // Đồng bộ đơn hàng theo thời gian thực giữa các tab (Customer <-> Staff <-> Manager)
   useEffect(() => {
-    localStorage.setItem('yggdrasil_orders', JSON.stringify(orders));
-  }, [orders]);
+    const syncOrders = (e) => {
+      if (e.type === SYNC_EVENT || e.key === STORAGE_KEY) {
+        setOrders(readOrdersFromStorage());
+      }
+    };
+    window.addEventListener('storage', syncOrders);
+    window.addEventListener(SYNC_EVENT, syncOrders);
+    return () => {
+      window.removeEventListener('storage', syncOrders);
+      window.removeEventListener(SYNC_EVENT, syncOrders);
+    };
+  }, []);
 
   // Thêm đơn hàng mới từ giỏ hàng
-  const addOrder = (orderData) => {
+  const addOrder = useCallback((orderData) => {
+    const latestOrders = readOrdersFromStorage();
     const newOrder = {
-      id: 'YG-2026-' + (1000 + orders.length + 25), // Tự động tăng ID
+      id: generateNextOrderId(latestOrders),
       status: 'Chờ xác nhận',
+      createdAt: Date.now(),
       date: new Date().toLocaleString('vi-VN', {
         year: 'numeric',
         month: '2-digit',
@@ -121,20 +208,108 @@ export const OrderProvider = ({ children }) => {
       }),
       ...orderData
     };
-    
-    setOrders(prev => [newOrder, ...prev]);
-    return newOrder;
-  };
 
-  // Cập nhật trạng thái đơn hàng (sử dụng bởi Manager)
-  const updateOrderStatus = (orderId, newStatus) => {
-    setOrders(prev => prev.map(o => 
+    const updatedOrders = [newOrder, ...latestOrders];
+    persistOrders(updatedOrders);
+    setOrders(updatedOrders);
+
+    // Đồng bộ thống kê đơn hàng vào CustomerContext nếu có khách hàng tương ứng
+    try {
+      const savedCustomers = localStorage.getItem('yggdrasil_customers');
+      if (savedCustomers && newOrder.customerEmail) {
+        const parsedCustomers = JSON.parse(savedCustomers);
+        let changed = false;
+        const nextCustomers = parsedCustomers.map(c => {
+          if (c.email?.toLowerCase() === newOrder.customerEmail.toLowerCase()) {
+            changed = true;
+            return {
+              ...c,
+              ordersCount: (c.ordersCount || 0) + 1,
+              totalSpent: (c.totalSpent || 0) + (newOrder.total || 0)
+            };
+          }
+          return c;
+        });
+        if (changed) {
+          localStorage.setItem('yggdrasil_customers', JSON.stringify(nextCustomers));
+          window.dispatchEvent(new Event('customers_updated'));
+        }
+      }
+    } catch {
+      // ignore customer sync errors
+    }
+
+    const totalItemsCount = Array.isArray(newOrder.items)
+      ? newOrder.items.reduce((sum, item) => sum + (parseInt(item.quantity, 10) || 1), 0)
+      : 1;
+
+    // 1. Gửi thông báo cho Staff về yêu cầu đơn hàng mới cần xác nhận
+    addNotification({
+      type: 'order_request',
+      title: `Đơn hàng mới cần xác nhận #${newOrder.id}`,
+      content: `${newOrder.customerName} vừa đặt đơn hàng trị giá ${(newOrder.total || 0).toLocaleString('vi-VN')} ₫ (${totalItemsCount} sản phẩm).`,
+      url: `/staff/orders?tab=orders-pending&orderId=${newOrder.id}`,
+      recipientRole: 'Staff',
+      author: newOrder.customerName || 'Khách hàng',
+      isSystemAuto: true,
+      meta: { orderId: newOrder.id, status: newOrder.status }
+    });
+
+    // 2. Gửi thông báo đặt hàng hoàn tất cho chính khách hàng đặt đơn
+    if (newOrder.customerId || newOrder.customerEmail) {
+      addNotification({
+        type: 'order',
+        title: `Đặt hàng thành công #${newOrder.id}`,
+        content: `Đơn hàng trị giá ${(newOrder.total || 0).toLocaleString('vi-VN')} ₫ đã được đặt hoàn tất và đang chờ nhân viên xác nhận.`,
+        url: `/orders?orderId=${newOrder.id}`,
+        recipientId: newOrder.customerId || null,
+        recipientEmail: newOrder.customerEmail || null,
+        author: 'Yggdrasil',
+        isSystemAuto: true,
+        meta: { orderId: newOrder.id, status: newOrder.status }
+      });
+    }
+
+    return newOrder;
+  }, [addNotification]);
+
+  // Cập nhật trạng thái đơn hàng (sử dụng bởi Staff / Manager)
+  const updateOrderStatus = useCallback((orderId, newStatus) => {
+    const latestOrders = readOrdersFromStorage();
+    const targetOrder = latestOrders.find(o => o.id === orderId);
+    if (!targetOrder) return;
+
+    const statusChanged = targetOrder.status !== newStatus;
+    const updatedOrders = latestOrders.map(o =>
       o.id === orderId ? { ...o, status: newStatus } : o
-    ));
-  };
+    );
+    persistOrders(updatedOrders);
+    setOrders(updatedOrders);
+
+    if (statusChanged && (targetOrder.customerId || targetOrder.customerEmail || targetOrder.customerName)) {
+      const { title, content } = buildStatusNotification(targetOrder, newStatus);
+      addNotification({
+        type: 'order',
+        title,
+        content,
+        url: `/orders?orderId=${targetOrder.id}`,
+        recipientId: targetOrder.customerId || null,
+        recipientEmail: targetOrder.customerEmail || null,
+        recipientName: (!targetOrder.customerId && !targetOrder.customerEmail) ? targetOrder.customerName : null,
+        author: 'Yggdrasil',
+        isSystemAuto: true,
+        meta: { orderId: targetOrder.id, status: newStatus }
+      });
+    }
+  }, [addNotification]);
+
+  const pendingOrdersCount = useMemo(
+    () => orders.filter(o => o.status === 'Chờ xác nhận').length,
+    [orders]
+  );
 
   return (
-    <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus }}>
+    <OrderContext.Provider value={{ orders, pendingOrdersCount, addOrder, updateOrderStatus }}>
       {children}
     </OrderContext.Provider>
   );

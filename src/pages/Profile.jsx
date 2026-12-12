@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { User, Mail, Phone, MapPin, Save, Camera } from 'lucide-react'
+import { User, Mail, Phone, MapPin, Save, Camera, Eye, EyeOff, Lock } from 'lucide-react'
 import { useNotification } from '../context/NotificationContext'
 import './Profile.css'
 
 const Profile = () => {
-  const { user, updateProfile } = useAuth()
+  const { user, updateProfile, verifyPassword } = useAuth()
   const { showNotification } = useNotification()
   
   const [formData, setFormData] = useState({
@@ -16,6 +16,12 @@ const Profile = () => {
     address: user?.address || '',
     avatar: user?.avatar || ''
   })
+  const [oldPassword, setOldPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showOldPassword, setShowOldPassword] = useState(false)
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   
   const fileInputRef = useRef(null)
 
@@ -33,6 +39,14 @@ const Profile = () => {
         })
       }
       navigate('/login')
+    } else {
+      setFormData({
+        name: user.name || '',
+        email: user.email || '',
+        phone: user.phone || '',
+        address: user.address || '',
+        avatar: user.avatar || ''
+      })
     }
     isInitialMount.current = false
   }, [user, navigate, showNotification])
@@ -62,14 +76,45 @@ const Profile = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault()
+    if (newPassword || oldPassword || confirmPassword) {
+      if (!oldPassword) {
+        showNotification({ type: 'error', message: 'Vui lòng nhập mật khẩu cũ để đổi mật khẩu.' })
+        return
+      }
+      if (!verifyPassword(oldPassword)) {
+        showNotification({ type: 'error', message: 'Mật khẩu cũ không chính xác!' })
+        return
+      }
+      if (newPassword.length < 6) {
+        showNotification({ type: 'error', message: 'Mật khẩu mới phải có ít nhất 6 ký tự.' })
+        return
+      }
+      if (newPassword !== confirmPassword) {
+        showNotification({ type: 'error', message: 'Mật khẩu mới nhập lại không khớp!' })
+        return
+      }
+    }
     try {
-      updateProfile(formData)
+      updateProfile({
+        ...formData,
+        ...(newPassword ? { password: newPassword } : {})
+      })
       showNotification({ type: 'success', message: 'Đã cập nhật hồ sơ thành công!' })
+      setOldPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
     } catch (error) {
       showNotification({ type: 'error', message: 'Có lỗi xảy ra khi cập nhật!' })
       console.error(error)
     }
   }
+
+  const roleText =
+    user.role === 'Manager'
+      ? 'Quản Lý Cửa Hàng'
+      : user.role === 'Staff'
+        ? 'Nhân Viên Cửa Hàng'
+        : 'Khách Hàng Thành Viên'
 
   return (
     <div className="container mx-auto px-4 py-8 flex justify-center">
@@ -102,11 +147,11 @@ const Profile = () => {
           </div>
           <div>
             <h3 className="font-bold text-xl md:text-2xl text-gray-900 dark:text-white">{formData.name}</h3>
-            <p className="text-gray-500 mt-1">{user.role === 'Manager' ? 'Quản Lý Cửa Hàng' : 'Khách Hàng Thành Viên'}</p>
+            <p className="text-gray-500 mt-1">{roleText}</p>
             <button 
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="text-sm text-primary hover:underline mt-2 inline-block font-medium"
+              className="text-sm text-primary hover:underline mt-2 inline-block font-medium cursor-pointer"
             >
               Thay đổi ảnh đại diện
             </button>
@@ -169,8 +214,77 @@ const Profile = () => {
             />
           </div>
 
-          <div className="flex justify-end mt-6 pt-6 border-t border-gray-100 dark:border-gray-700">
-            <button type="submit" className="bg-primary hover:bg-primary-dark text-white px-8 py-3 rounded-xl flex items-center gap-2 font-medium transition-colors shadow-sm">
+          {/* Optional password change */}
+          <div className="pt-5 mt-2 border-t border-gray-100 dark:border-gray-700 space-y-4">
+            <h3 className="font-bold text-base text-gray-900 dark:text-white flex items-center gap-2">
+              <Lock size={16} className="text-primary" /> Đổi mật khẩu (Nếu muốn)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Mật khẩu cũ</label>
+                <div className="relative">
+                  <input
+                    type={showOldPassword ? 'text' : 'password'}
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg py-2 pl-3 pr-9 text-sm outline-none focus:ring-2 focus:ring-primary border border-gray-200 dark:border-gray-600"
+                  />
+                  {oldPassword.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowOldPassword(!showOldPassword)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showOldPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Mật khẩu mới</label>
+                <div className="relative">
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg py-2 pl-3 pr-9 text-sm outline-none focus:ring-2 focus:ring-primary border border-gray-200 dark:border-gray-600"
+                  />
+                  {newPassword.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-primary mb-1">Nhập lại mật khẩu</label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg py-2 pl-3 pr-9 text-sm outline-none focus:ring-2 focus:ring-primary border border-gray-200 dark:border-gray-600"
+                  />
+                  {confirmPassword.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end mt-4 pt-6 border-t border-gray-100 dark:border-gray-700">
+            <button type="submit" className="bg-primary hover:bg-primary-dark text-white px-8 py-3 rounded-xl flex items-center gap-2 font-medium transition-colors shadow-sm cursor-pointer">
               <Save size={20} /> Lưu hồ sơ
             </button>
           </div>

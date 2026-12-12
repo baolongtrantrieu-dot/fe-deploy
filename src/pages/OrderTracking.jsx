@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
 import { useNotification } from '../context/NotificationContext';
@@ -25,12 +25,24 @@ const OrderTracking = () => {
   const { orders } = useOrders();
   const { showNotification } = useNotification();
   const navigate = useNavigate();
-  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const orderIdFromUrl = searchParams.get('orderId');
+  const [selectedOrderId, setSelectedOrderId] = useState(orderIdFromUrl || null);
+
+  useEffect(() => {
+    if (orderIdFromUrl) {
+      setSelectedOrderId(orderIdFromUrl);
+    }
+  }, [orderIdFromUrl]);
 
   // Lọc đơn hàng của tài khoản đang đăng nhập
   const customerOrders = useMemo(() => {
     if (!user) return [];
-    return orders.filter(o => o.customerEmail === user.email);
+    return orders.filter(
+      o =>
+        (o.customerEmail && user.email && o.customerEmail.toLowerCase() === user.email.toLowerCase()) ||
+        (o.customerId && user.id && o.customerId === user.id)
+    );
   }, [orders, user]);
 
   // Lấy đơn hàng được chọn để xem chi tiết
@@ -166,7 +178,12 @@ const OrderTracking = () => {
               {/* Nút quay lại */}
               <div className="flex justify-between items-center">
                 <button 
-                  onClick={() => setSelectedOrderId(null)}
+                  onClick={() => {
+                    setSelectedOrderId(null);
+                    if (searchParams.has('orderId')) {
+                      setSearchParams({});
+                    }
+                  }}
                   className="flex items-center gap-2 text-sm text-gray-500 hover:text-primary transition-colors font-bold cursor-pointer"
                 >
                   <ArrowLeft size={16} /> Quay lại danh sách đơn hàng

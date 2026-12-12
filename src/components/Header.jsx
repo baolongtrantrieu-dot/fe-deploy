@@ -1,11 +1,29 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ShoppingCart, Heart, User, Search, LogOut, Bell, UserPlus, ChevronDown } from 'lucide-react';
+import {
+  ShoppingCart,
+  Heart,
+  User,
+  Search,
+  LogOut,
+  Bell,
+  UserPlus,
+  ChevronDown,
+  Settings,
+  Package,
+  ShoppingBag,
+  ThumbsUp,
+  MessageCircle,
+  CheckCheck,
+  AlertTriangle,
+  LayoutDashboard
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { usePromotedProducts } from '../hooks/usePromotedProducts';
 import { useSystemNotification } from '../context/SystemNotificationContext';
+import { useNotification } from '../context/NotificationContext';
 
 // Helper to remove Vietnamese accents for better search
 const removeAccents = (str) => {
@@ -14,18 +32,89 @@ const removeAccents = (str) => {
             .replace(/đ/g, 'd').replace(/Đ/g, 'D');
 };
 
+const formatRelativeTime = (dateInput) => {
+  if (!dateInput) return '';
+  const ts = new Date(dateInput).getTime();
+  if (Number.isNaN(ts)) return '';
+  const seconds = Math.floor((Date.now() - ts) / 1000);
+  if (seconds < 60) return 'Vừa xong';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} phút trước`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} ngày trước`;
+  return new Date(ts).toLocaleDateString('vi-VN');
+};
+
+const getNotificationIcon = (type) => {
+  switch (type) {
+    case 'order_request':
+      return { Icon: ShoppingBag, bg: 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' };
+    case 'order':
+      return { Icon: Package, bg: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-400' };
+    case 'forum_react':
+      return { Icon: ThumbsUp, bg: 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400' };
+    case 'forum_reply':
+    case 'forum_comment':
+      return { Icon: MessageCircle, bg: 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-400' };
+    case 'forum_report':
+      return { Icon: AlertTriangle, bg: 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-400' };
+    default:
+      return { Icon: Bell, bg: 'bg-primary/10 text-primary' };
+  }
+};
+
 const Header = () => {
   const { user, logout } = useAuth();
   const { cartCount, openAddToCartModal } = useCart();
   const { wishlistItems } = useWishlist();
+  const { showNotification } = useNotification();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState(null); // 'user' | 'notifications' | 'wishlist' | null
+  const actionsRef = useRef(null);
+
   const products = usePromotedProducts();
-  const { activeNotifications, unreadCount, markAsRead } = useSystemNotification();
+  const { activeNotifications, unreadCount, markAsRead, markAllAsRead } = useSystemNotification();
+
+  // Hydrate wishlist items with latest product catalog data (price, stock)
+  const hydratedWishlist = useMemo(() => {
+    return wishlistItems.map(item => {
+      const latest = products.find(p => p.id === item.id);
+      if (latest) return { ...item, ...latest };
+      return { ...item, stock: typeof item.stock === 'number' ? item.stock : 100 };
+    });
+  }, [wishlistItems, products]);
+
+  // Close dropdown when clicking outside or pressing Escape
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (actionsRef.current && !actionsRef.current.contains(e.target)) {
+        setOpenDropdown(null);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenDropdown(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const toggleDropdown = (name) => {
+    setOpenDropdown(prev => (prev === name ? null : name));
+  };
 
   const handleLogout = () => {
+    setOpenDropdown(null);
     logout();
     navigate('/login');
   };
@@ -33,6 +122,17 @@ const Header = () => {
   const handleAddToCart = (e, product) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!user) {
+      setOpenDropdown(null);
+      showNotification({
+        type: 'confirm',
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập để tiếp tục mua hàng.',
+        onConfirm: () => navigate('/login')
+      });
+      return;
+    }
+    setOpenDropdown(null);
     openAddToCartModal(product);
   };
 
@@ -84,6 +184,20 @@ const Header = () => {
     setIsSearchFocused(false);
     navigate(`/product/${id}`);
   };
+
+  const profileRoute =
+    user?.role === 'Manager'
+      ? '/manager?tab=profile-edit'
+      : user?.role === 'Staff'
+        ? '/staff/settings/profile'
+        : '/profile';
+
+  const roleLabel =
+    user?.role === 'Manager'
+      ? 'Quản lý'
+      : user?.role === 'Staff'
+        ? 'Nhân viên'
+        : 'Khách hàng';
 
   return (
     <header className="bg-white dark:bg-gray-900 shadow-sm sticky top-0 z-50">
@@ -165,36 +279,96 @@ const Header = () => {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-6 sm:gap-8 text-gray-700 dark:text-gray-300 order-2 md:order-none shrink-0 h-full">
+        <div ref={actionsRef} className="flex items-center justify-end gap-6 sm:gap-8 text-gray-700 dark:text-gray-300 order-2 md:order-none shrink-0 h-full">
           
           {user ? (
-            <div className="relative group cursor-pointer h-full flex items-center">
-              <div className="flex flex-col items-center hover:text-primary transition-colors py-2">
+            <div className="relative group h-full flex items-center">
+              <button
+                type="button"
+                onClick={() => toggleDropdown('user')}
+                className="flex flex-col items-center hover:text-primary transition-colors py-2 cursor-pointer outline-none"
+                aria-expanded={openDropdown === 'user'}
+                aria-haspopup="menu"
+              >
                 {user.avatar ? (
-                  <img src={user.avatar} alt="Avatar" className="w-8 h-8 rounded-full object-cover border-2 border-gray-100" />
+                  <img src={user.avatar} alt="Avatar" className="w-8 h-8 rounded-full object-cover border-2 border-gray-200 dark:border-gray-700" />
                 ) : (
                   <User size={28} strokeWidth={1.5} />
                 )}
-                <span className="text-[14px] mt-1.5 font-medium hidden lg:block truncate max-w-[80px]">{user.name.split(' ').pop()}</span>
-              </div>
+                <span className="text-[14px] mt-1.5 font-medium hidden lg:block truncate max-w-[88px]">
+                  {(user.name || 'Tài khoản').split(' ').pop()}
+                </span>
+              </button>
               
-              {/* Dropdown */}
-              <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-800 rounded-lg shadow-lg py-2 border border-gray-100 dark:border-gray-700 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 transform origin-top-right z-50">
-                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 mb-2">
-                  <p className="text-base font-semibold text-gray-900 dark:text-white truncate">{user.name}</p>
-                  <p className="text-sm text-gray-500 truncate">{user.email}</p>
+              {/* Dropdown with hover-bridge (pt-2 instead of mt-2 gap) + click toggle */}
+              <div
+                className={`absolute right-0 top-full pt-2 w-64 z-50 transition-all duration-150 transform origin-top-right ${
+                  openDropdown === 'user'
+                    ? 'opacity-100 visible pointer-events-auto'
+                    : 'opacity-0 invisible pointer-events-none group-hover:opacity-100 group-hover:visible group-hover:pointer-events-auto'
+                }`}
+              >
+                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl py-2 border border-gray-100 dark:border-gray-700">
+                  <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 mb-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{user.name}</p>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                        {roleLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 truncate mt-0.5">{user.email}</p>
+                  </div>
+
+                  <Link
+                    to={profileRoute}
+                    onClick={() => setOpenDropdown(null)}
+                    className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  >
+                    <Settings size={16} className="text-gray-400" />
+                    Chỉnh sửa tài khoản
+                  </Link>
+
+                  <Link
+                    to="/orders"
+                    onClick={() => setOpenDropdown(null)}
+                    className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  >
+                    <Package size={16} className="text-gray-400" />
+                    Theo dõi đơn hàng
+                  </Link>
+
+                  {user.role === 'Manager' && (
+                    <Link
+                      to="/manager"
+                      onClick={() => setOpenDropdown(null)}
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-primary font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      <LayoutDashboard size={16} />
+                      Dashboard Quản lý
+                    </Link>
+                  )}
+
+                  {user.role === 'Staff' && (
+                    <Link
+                      to="/staff"
+                      onClick={() => setOpenDropdown(null)}
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      <LayoutDashboard size={16} />
+                      Staff Dashboard
+                    </Link>
+                  )}
+
+                  <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
+
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full text-left px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2.5 font-medium transition-colors cursor-pointer"
+                  >
+                    <LogOut size={16} /> Đăng xuất / Đổi tài khoản
+                  </button>
                 </div>
-                <Link to="/profile" className="block px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Tài khoản của tôi</Link>
-                <Link to="/orders" className="block px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Theo dõi đơn hàng</Link>
-                {user.role === 'Manager' && (
-                  <Link to="/manager" className="block px-4 py-2.5 text-sm text-primary font-medium hover:bg-gray-50 dark:hover:bg-gray-700">Dashboard Quản lý</Link>
-                )}
-                {user.role === 'Staff' && (
-                  <Link to="/staff" className="block px-4 py-2.5 text-sm text-green-600 font-medium hover:bg-gray-50 dark:hover:bg-gray-700">Staff Dashboard</Link>
-                )}
-                <button onClick={handleLogout} className="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 mt-1">
-                  <LogOut size={18} /> Đăng xuất
-                </button>
               </div>
             </div>
           ) : (
@@ -210,104 +384,193 @@ const Header = () => {
             </>
           )}
 
-          <div className="relative group cursor-pointer h-full flex items-center">
-            <div className="flex flex-col items-center hover:text-primary transition-colors py-2">
+          {/* Notifications Bell */}
+          <div className="relative group h-full flex items-center">
+            <button
+              type="button"
+              onClick={() => toggleDropdown('notifications')}
+              className="flex flex-col items-center hover:text-primary transition-colors py-2 cursor-pointer outline-none"
+              aria-expanded={openDropdown === 'notifications'}
+            >
               <div className="relative">
                 <Bell size={28} strokeWidth={1.5} />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[11px] w-5 h-5 flex items-center justify-center rounded-full font-bold shadow-sm">{unreadCount}</span>
+                  <span className="absolute -top-1.5 -right-2 bg-red-500 text-white text-[11px] min-w-[20px] h-5 px-1 flex items-center justify-center rounded-full font-bold shadow-sm">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
                 )}
               </div>
               <span className="text-[14px] mt-1.5 font-medium hidden lg:block">Thông báo</span>
-            </div>
+            </button>
             
-            {/* Notifications Dropdown */}
-            <div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 transform origin-top-right z-50">
-              <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
-                <p className="text-base font-semibold text-gray-900 dark:text-white">Thông báo mới nhận ({unreadCount})</p>
-              </div>
-              <div className="max-h-[300px] overflow-y-auto hide-scrollbar">
-                {activeNotifications.length === 0 ? (
-                  <div className="p-4 text-center text-gray-500">
-                    Không có thông báo nào.
-                  </div>
-                ) : (
-                  activeNotifications.map(n => (
-                    <div 
-                      key={n.id}
-                      onClick={() => {
-                        markAsRead(n.id);
-                        navigate(n.url || '/');
+            {/* Notifications Dropdown with hover-bridge (pt-2) */}
+            <div
+              className={`absolute right-0 top-full pt-2 w-80 sm:w-96 z-50 transition-all duration-150 transform origin-top-right ${
+                openDropdown === 'notifications'
+                  ? 'opacity-100 visible pointer-events-auto'
+                  : 'opacity-0 invisible pointer-events-none group-hover:opacity-100 group-hover:visible group-hover:pointer-events-auto'
+              }`}
+            >
+              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">
+                    Thông báo {unreadCount > 0 ? `(${unreadCount} mới)` : ''}
+                  </p>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markAllAsRead();
                       }}
-                      className={`flex items-start gap-3 p-3 transition-colors border-b border-gray-50 dark:border-gray-700 cursor-pointer ${n.isRead ? 'bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700' : 'bg-blue-50/50 dark:bg-blue-900/20 hover:bg-blue-50 dark:hover:bg-blue-900/30'}`}
+                      className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <div className="flex-1">
-                        <p className={`text-sm ${n.isRead ? 'text-gray-900 dark:text-gray-200 font-medium' : 'text-gray-900 dark:text-white font-bold'} line-clamp-2`}>
-                          {n.title}
-                        </p>
-                        <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-1">{n.content}</p>
-                        <p className="text-xs text-gray-400 mt-1">{new Date(n.date).toLocaleDateString('vi-VN')}</p>
-                      </div>
-                      {!n.isRead && (
-                        <div className="w-2 h-2 rounded-full bg-blue-500 mt-1.5 shrink-0"></div>
-                      )}
+                      <CheckCheck size={14} /> Đọc tất cả
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-[340px] overflow-y-auto divide-y divide-gray-100 dark:divide-gray-700">
+                  {activeNotifications.length === 0 ? (
+                    <div className="p-6 text-center text-gray-500 text-sm">
+                      <Bell size={28} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
+                      Chưa có thông báo nào.
                     </div>
-                  ))
-                )}
+                  ) : (
+                    activeNotifications.map(n => {
+                      const { Icon, bg } = getNotificationIcon(n.type);
+                      return (
+                        <button
+                          type="button"
+                          key={n.id}
+                          onClick={() => {
+                            markAsRead(n.id);
+                            setOpenDropdown(null);
+                            navigate(n.url || '/');
+                          }}
+                          className={`w-full text-left flex items-start gap-3 p-3.5 transition-colors cursor-pointer ${
+                            n.isRead
+                              ? 'bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700/60'
+                              : 'bg-emerald-50/60 dark:bg-emerald-900/20 hover:bg-emerald-50 dark:hover:bg-emerald-900/30'
+                          }`}
+                        >
+                          <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${bg}`}>
+                            <Icon size={16} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className={`text-sm line-clamp-2 ${n.isRead ? 'text-gray-800 dark:text-gray-200 font-medium' : 'text-gray-900 dark:text-white font-bold'}`}>
+                              {n.title}
+                            </p>
+                            {n.content && (
+                              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">{n.content}</p>
+                            )}
+                            <p className="text-[11px] text-gray-400 mt-1">{formatRelativeTime(n.date)}</p>
+                          </div>
+                          {!n.isRead && (
+                            <div className="w-2.5 h-2.5 rounded-full bg-primary mt-2 shrink-0"></div>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
-          <div className="relative group cursor-pointer h-full flex items-center">
-            <Link to="/wishlist" className="flex flex-col items-center hover:text-primary transition-colors py-2">
+          {/* Wishlist */}
+          <div className="relative group h-full flex items-center">
+            <Link
+              to="/wishlist"
+              onClick={() => setOpenDropdown(null)}
+              className="flex flex-col items-center hover:text-primary transition-colors py-2"
+            >
               <div className="relative">
                 <Heart size={28} strokeWidth={1.5} />
-                {wishlistItems.length > 0 && (
+                {hydratedWishlist.length > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-primary text-white text-[11px] w-5 h-5 flex items-center justify-center rounded-full font-bold shadow-sm">
-                    {wishlistItems.length}
+                    {hydratedWishlist.length}
                   </span>
                 )}
               </div>
               <span className="text-[14px] mt-1.5 font-medium hidden lg:block">Yêu thích</span>
             </Link>
 
-            {/* Wishlist Dropdown */}
-            <div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 transform origin-top-right z-50">
-              <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
-                <p className="text-base font-semibold text-gray-900 dark:text-white">Sản phẩm yêu thích ({wishlistItems.length})</p>
-              </div>
-              <div className="max-h-[300px] overflow-y-auto hide-scrollbar">
-                {wishlistItems.length === 0 ? (
-                  <div className="p-6 text-center text-gray-500">
-                    Chưa có sản phẩm nào
-                  </div>
-                ) : (
-                  wishlistItems.slice(0, 5).map(p => (
-                    <Link key={p.id} to={`/product/${p.id}`} className="flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors border-b border-gray-50 dark:border-gray-700 last:border-0">
-                      <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-green-50 to-green-100 dark:from-gray-700 dark:to-gray-800 overflow-hidden shrink-0">
-                        <img 
-                          src={p.image} 
-                          alt={p.name} 
-                          className="w-full h-full object-cover" 
-                          onError={(e) => {
-                            e.target.onerror = null;
-                            e.target.src = 'https://images.unsplash.com/photo-1592424001806-538421319246?auto=format&fit=crop&q=80&w=100';
-                          }}
-                        />
+            {/* Wishlist Dropdown with hover-bridge (pt-2) */}
+            <div
+              className={`absolute right-0 top-full pt-2 w-80 z-50 transition-all duration-150 transform origin-top-right ${
+                openDropdown === 'wishlist'
+                  ? 'opacity-100 visible pointer-events-auto'
+                  : 'opacity-0 invisible pointer-events-none group-hover:opacity-100 group-hover:visible group-hover:pointer-events-auto'
+              }`}
+            >
+              <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">Sản phẩm yêu thích ({hydratedWishlist.length})</p>
+                </div>
+                <div className="max-h-[300px] overflow-y-auto divide-y divide-gray-50 dark:divide-gray-700">
+                  {!user ? (
+                    <div className="p-6 text-center text-gray-500 text-sm">
+                      Vui lòng đăng nhập để xem sản phẩm yêu thích.
+                    </div>
+                  ) : hydratedWishlist.length === 0 ? (
+                    <div className="p-6 text-center text-gray-500 text-sm">
+                      Chưa có sản phẩm nào
+                    </div>
+                  ) : (
+                    hydratedWishlist.slice(0, 5).map(p => (
+                      <div key={p.id} className="flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-700/60 transition-colors">
+                        <Link
+                          to={`/product/${p.id}`}
+                          onClick={() => setOpenDropdown(null)}
+                          className="flex items-center gap-3 flex-1 min-w-0"
+                        >
+                          <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-green-50 to-green-100 dark:from-gray-700 dark:to-gray-800 overflow-hidden shrink-0">
+                            <img 
+                              src={p.image} 
+                              alt={p.name} 
+                              className="w-full h-full object-cover" 
+                              onError={(e) => {
+                                e.target.onerror = null;
+                                e.target.src = 'https://images.unsplash.com/photo-1592424001806-538421319246?auto=format&fit=crop&q=80&w=100';
+                              }}
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-gray-900 dark:text-white line-clamp-1">{p.name}</p>
+                            <p className="text-primary font-bold text-sm mt-1">{(p.price || 0).toLocaleString('vi-VN')} ₫</p>
+                          </div>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={(e) => handleAddToCart(e, p)}
+                          className="text-primary hover:bg-primary hover:text-white p-2 rounded-full transition-colors shrink-0 cursor-pointer"
+                          title="Thêm vào giỏ hàng"
+                        >
+                          <ShoppingCart size={18} />
+                        </button>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 dark:text-white line-clamp-1">{p.name}</p>
-                        <p className="text-primary font-bold text-sm mt-1">{p.price.toLocaleString('vi-VN')} ₫</p>
-                      </div>
-                      <button onClick={(e) => handleAddToCart(e, p)} className="text-primary hover:bg-primary/10 p-2 rounded-full transition-colors shrink-0" title="Thêm vào giỏ">
-                        <ShoppingCart size={18} />
-                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="p-2.5 text-center border-t border-gray-100 dark:border-gray-700">
+                  {user ? (
+                    <Link
+                      to="/wishlist"
+                      onClick={() => setOpenDropdown(null)}
+                      className="text-sm text-primary font-semibold hover:underline"
+                    >
+                      Xem danh sách yêu thích
                     </Link>
-                  ))
-                )}
-              </div>
-              <div className="p-2 text-center border-t border-gray-100 dark:border-gray-700">
-                <Link to="/wishlist" className="text-sm text-primary font-medium hover:underline">Xem danh sách yêu thích</Link>
+                  ) : (
+                    <Link
+                      to="/login"
+                      onClick={() => setOpenDropdown(null)}
+                      className="text-sm text-primary font-semibold hover:underline"
+                    >
+                      Đăng nhập ngay
+                    </Link>
+                  )}
+                </div>
               </div>
             </div>
           </div>

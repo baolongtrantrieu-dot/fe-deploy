@@ -1,18 +1,20 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingCart, Trash2, HeartCrack, ChevronRight, Home } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useNotification } from '../context/NotificationContext';
 import { useAuth } from '../context/AuthContext';
+import { usePromotedProducts } from '../hooks/usePromotedProducts';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const Wishlist = () => {
   const navigate = useNavigate();
   const { openAddToCartModal } = useCart();
-  const { wishlistItems: wishlist, removeFromWishlist } = useWishlist();
+  const { wishlistItems, removeFromWishlist } = useWishlist();
   const { showNotification } = useNotification();
   const { user } = useAuth();
+  const catalogProducts = usePromotedProducts();
 
   const isInitialMount = useRef(true);
 
@@ -31,6 +33,20 @@ const Wishlist = () => {
     isInitialMount.current = false;
   }, [user, navigate, showNotification]);
 
+  // Đồng bộ giá, tồn kho mới nhất từ danh mục sản phẩm để tránh lỗi hết hàng ảo khi thêm vào giỏ
+  const wishlist = useMemo(() => {
+    return wishlistItems.map(item => {
+      const latest = catalogProducts.find(p => p.id === item.id);
+      if (latest) {
+        return { ...item, ...latest };
+      }
+      return {
+        ...item,
+        stock: typeof item.stock === 'number' ? item.stock : 100
+      };
+    });
+  }, [wishlistItems, catalogProducts]);
+
   if (!user) return null;
   
   const handleRemove = (id) => {
@@ -38,8 +54,11 @@ const Wishlist = () => {
   };
 
   const handleAddToCart = (e, product) => {
-    e.preventDefault();
-    e.stopPropagation();
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (!product) return;
     openAddToCartModal(product);
   };
 
@@ -92,7 +111,9 @@ const Wishlist = () => {
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                   <AnimatePresence>
-                    {wishlist.map((item) => (
+                    {wishlist.map((item) => {
+                      const isOutOfStock = item.inStock === false || (typeof item.stock === 'number' && item.stock <= 0);
+                      return (
                       <motion.tr 
                         key={item.id}
                         layout
@@ -125,7 +146,7 @@ const Wishlist = () => {
                         </td>
                         <td className="p-4 align-middle">
                           <div className="font-bold text-primary text-lg">
-                            {item.price.toLocaleString('vi-VN')}đ
+                            {(item.price || 0).toLocaleString('vi-VN')}đ
                           </div>
                           {item.oldPrice && (
                             <div className="text-sm text-gray-400 line-through">
@@ -134,7 +155,7 @@ const Wishlist = () => {
                           )}
                         </td>
                         <td className="p-4 align-middle text-center">
-                          {item.inStock !== false ? (
+                          {!isOutOfStock ? (
                             <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
                               Còn hàng
                             </span>
@@ -147,21 +168,23 @@ const Wishlist = () => {
                         <td className="p-4 pr-6 align-middle text-right">
                           <div className="flex items-center justify-end gap-2">
                             <button
-                              onClick={() => handleAddToCart(item)}
-                              disabled={item.inStock === false}
+                              type="button"
+                              onClick={(e) => handleAddToCart(e, item)}
+                              disabled={isOutOfStock}
                               className={`px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all font-medium text-sm ${
-                                item.inStock !== false 
-                                  ? 'bg-primary text-white hover:bg-primary-dark shadow-sm hover:shadow' 
+                                !isOutOfStock 
+                                  ? 'bg-primary text-white hover:bg-primary-dark shadow-sm hover:shadow cursor-pointer' 
                                   : 'bg-gray-100 text-gray-400 cursor-not-allowed dark:bg-gray-800 dark:text-gray-600'
                               }`}
-                              title={item.inStock !== false ? "Thêm vào giỏ hàng" : "Hết hàng"}
+                              title={!isOutOfStock ? "Thêm vào giỏ hàng" : "Hết hàng"}
                             >
                               <ShoppingCart size={18} />
                               <span className="hidden sm:inline">Thêm giỏ</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleRemove(item.id)}
-                              className="p-2.5 rounded-xl bg-red-50 text-red-500 hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:hover:bg-red-600 transition-all shadow-sm hover:shadow"
+                              className="p-2.5 rounded-xl bg-red-50 text-red-500 hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:hover:bg-red-600 transition-all shadow-sm hover:shadow cursor-pointer"
                               title="Xóa khỏi yêu thích"
                             >
                               <Trash2 size={18} />
@@ -169,7 +192,7 @@ const Wishlist = () => {
                           </div>
                         </td>
                       </motion.tr>
-                    ))}
+                    )})}
                   </AnimatePresence>
                 </tbody>
               </table>

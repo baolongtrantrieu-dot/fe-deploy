@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { ThumbsUp, MessageCircle, Share2, MoreHorizontal, Send, Image as ImageIcon, Tag, X, Search, Edit, Trash2, Eye, Flag, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ThumbsUp, MessageCircle, Share2, MoreHorizontal, Send, Image as ImageIcon, Tag, X, Search, Edit, Trash2, Eye, Flag, AlertTriangle, ChevronLeft, ChevronRight, CornerDownRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useForum } from '../context/ForumContext';
 import { useBanner } from '../context/BannerContext';
@@ -63,10 +64,15 @@ const formatTimeAgo = (timestamp) => {
 const Forum = () => {
   const { user } = useAuth();
   const { showNotification } = useNotification();
-  const { posts, pendingPosts, addPendingPost, addComment, toggleLike, editPost, deletePost, reportContent, editComment, deleteComment } = useForum();
+  const { posts, pendingPosts, addPendingPost, addComment, toggleLike, toggleCommentLike, editPost, deletePost, reportContent, editComment, deleteComment } = useForum();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { banners } = useBanner();
   const activeBanners = banners.filter(b => b.isActive).sort((a, b) => a.order - b.order);
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
+  const [highlightedPostId, setHighlightedPostId] = useState(null);
+  const [replyingTo, setReplyingTo] = useState({}); // { [postId]: { commentId, author, authorId, authorEmail } }
+  const commentInputRefs = useRef({});
+  const modalCommentInputRef = useRef(null);
 
   useEffect(() => {
     if (activeBanners.length <= 1) return;
@@ -121,6 +127,7 @@ const Forum = () => {
 
     addPendingPost({
       authorId: user?.id,
+      authorEmail: user?.email,
       author: user?.name || 'Khách Hàng',
       avatar: user?.avatar || 'https://i.pravatar.cc/150?u=customer',
       time: 'Vừa xong',
@@ -169,14 +176,55 @@ const Forum = () => {
     }
     if (!text?.trim()) return;
 
+    const replyTarget = replyingTo[postId] || null;
     addComment(postId, {
+      authorId: user.id,
+      authorEmail: user.email,
       author: user.name,
       avatar: user.avatar || 'https://i.pravatar.cc/150?u=customer',
-      content: text
+      content: text.trim(),
+      ...(replyTarget ? { replyTo: replyTarget } : {})
     });
 
-    setCommentInput({ ...commentInput, [postId]: '' });
-    setExpandedComments({ ...expandedComments, [postId]: true });
+    setCommentInput(prev => ({ ...prev, [postId]: '' }));
+    setReplyingTo(prev => {
+      const next = { ...prev };
+      delete next[postId];
+      return next;
+    });
+    setExpandedComments(prev => ({ ...prev, [postId]: true }));
+  };
+
+  const handleStartReply = (postId, cmt) => {
+    if (!user) {
+      showNotification({ type: 'error', message: 'Vui lòng đăng nhập để phản hồi bình luận!' });
+      return;
+    }
+    setExpandedComments(prev => ({ ...prev, [postId]: true }));
+    setReplyingTo(prev => ({
+      ...prev,
+      [postId]: {
+        commentId: cmt.id,
+        author: cmt.author,
+        authorId: cmt.authorId || null,
+        authorEmail: cmt.authorEmail || null
+      }
+    }));
+    setTimeout(() => {
+      if (showDetailModal && modalCommentInputRef.current) {
+        modalCommentInputRef.current.focus();
+      } else {
+        commentInputRefs.current[postId]?.focus();
+      }
+    }, 80);
+  };
+
+  const handleLikeComment = (postId, commentId) => {
+    if (!user) {
+      showNotification({ type: 'error', message: 'Vui lòng đăng nhập để thích bình luận!' });
+      return;
+    }
+    toggleCommentLike(postId, commentId, user);
   };
 
   const handleEditCommentSubmit = (e) => {
@@ -215,8 +263,39 @@ const Forum = () => {
       showNotification({ type: 'error', message: 'Vui lòng đăng nhập để thích bài viết!' });
       return;
     }
-    toggleLike(postId, user.id);
+    toggleLike(postId, user);
   };
+
+  // Mở thẳng bài viết và phần bình luận khi đi từ thông báo (/forum?postId=...)
+  useEffect(() => {
+    const rawPostId = searchParams.get('postId');
+    if (!rawPostId) return;
+    const numericId = Number(rawPostId);
+    const matchedPost = posts.find(p => p.id === numericId || String(p.id) === rawPostId);
+    if (!matchedPost) return;
+
+    setViewMode('all');
+    setSearchQuery('');
+    setExpandedComments(prev => ({ ...prev, [matchedPost.id]: true }));
+    setHighlightedPostId(matchedPost.id);
+
+    const scrollTimer = setTimeout(() => {
+      const el = document.getElementById(`forum-post-${matchedPost.id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+
+    const clearTimer = setTimeout(() => {
+      setHighlightedPostId(null);
+      setSearchParams({}, { replace: true });
+    }, 3200);
+
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [searchParams, posts, setSearchParams]);
 
   const handleShare = (post) => {
     const shareLink = `${window.location.origin}/forum#post-${post.id}`;
@@ -416,7 +495,15 @@ const Forum = () => {
                 const isOwner = user && (post.authorId === user.id || post.author === user.name);
 
                 return (
-                  <div key={post.id} className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-4 md:p-6">
+                  <div
+                    key={post.id}
+                    id={`forum-post-${post.id}`}
+                    className={`bg-white dark:bg-gray-800 rounded-2xl shadow-sm border p-4 md:p-6 transition-all duration-500 ${
+                      highlightedPostId === post.id
+                        ? 'border-primary ring-2 ring-primary/40 shadow-md'
+                        : 'border-gray-100 dark:border-gray-700'
+                    }`}
+                  >
 
                     {/* Header */}
                     <div className="flex justify-between items-start mb-4">
@@ -574,7 +661,10 @@ const Forum = () => {
                           exit={{ height: 0, opacity: 0 }}
                           className="space-y-4 overflow-hidden"
                         >
-                          {(post.comments || []).filter(cmt => !cmt.isHidden).map(cmt => (
+                          {(post.comments || []).filter(cmt => !cmt.isHidden).map(cmt => {
+                            const hasLikedComment = user && Array.isArray(cmt.likedBy) && cmt.likedBy.includes(user.id);
+                            const isCommentOwner = user && ((cmt.authorId && cmt.authorId === user.id) || cmt.author === user.name);
+                            return (
                             <div key={cmt.id} className="flex gap-3 relative group">
                               <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 mt-1">
                                 {cmt.avatar ? (
@@ -583,151 +673,203 @@ const Forum = () => {
                                   <div className="w-full h-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs">{cmt.author.charAt(0)}</div>
                                 )}
                               </div>
-                              <div className="flex-1 flex gap-2">
-                                {editingComment?.commentId === cmt.id ? (
-                                  <div className="flex-1 relative">
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      className="w-full bg-white dark:bg-gray-800 border border-primary rounded-2xl px-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary shadow-sm"
-                                      value={editingCommentText}
-                                      onChange={(e) => setEditingCommentText(e.target.value)}
-                                      onKeyPress={(e) => e.key === 'Enter' && handleEditCommentSubmit()}
-                                    />
-                                    <div className="absolute right-2 top-1.5 flex gap-1">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex gap-2 items-start">
+                                  {editingComment?.commentId === cmt.id ? (
+                                    <div className="flex-1 relative">
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        className="w-full bg-white dark:bg-gray-800 border border-primary rounded-2xl px-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary shadow-sm"
+                                        value={editingCommentText}
+                                        onChange={(e) => setEditingCommentText(e.target.value)}
+                                        onKeyDown={(e) => e.key === 'Enter' && handleEditCommentSubmit()}
+                                      />
+                                      <div className="absolute right-2 top-1.5 flex gap-1">
+                                        <button
+                                          onClick={() => {
+                                            setEditingComment(null);
+                                            setEditingCommentText('');
+                                          }}
+                                          className="w-7 h-7 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-full flex items-center justify-center transition-colors"
+                                        >
+                                          <X size={14} />
+                                        </button>
+                                        <button
+                                          onClick={handleEditCommentSubmit}
+                                          className="w-7 h-7 bg-primary hover:bg-primary-dark text-white rounded-full flex items-center justify-center transition-colors shadow-sm"
+                                        >
+                                          <Send size={12} className="-ml-0.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="bg-gray-100 dark:bg-gray-700/50 rounded-2xl px-4 py-2.5 max-w-[85%] group-hover:bg-gray-200/80 dark:group-hover:bg-gray-600/80 transition-colors">
+                                      <strong className="block text-sm font-semibold text-gray-900 dark:text-white mb-0.5">
+                                        {cmt.author} <span className="text-xs font-normal text-gray-500 ml-1.5">{formatTimeAgo(cmt.createdAt)}</span>
+                                      </strong>
+                                      {cmt.replyTo && (
+                                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary mb-1">
+                                          <CornerDownRight size={12} /> @{cmt.replyTo.author}
+                                        </span>
+                                      )}
+                                      <span className="block text-gray-800 dark:text-gray-200 text-sm whitespace-pre-wrap">{cmt.content}</span>
+                                    </div>
+                                  )}
+
+                                  {/* Comment Options Dropdown */}
+                                  {!editingComment && (
+                                    <div className="relative flex items-center">
                                       <button
                                         onClick={() => {
-                                          setEditingComment(null);
-                                          setEditingCommentText('');
+                                          if (activeDropdown === `comment_${cmt.id}`) {
+                                            setActiveDropdown(null);
+                                          } else {
+                                            setActiveDropdown(`comment_${cmt.id}`);
+                                          }
                                         }}
-                                        className="w-7 h-7 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-full flex items-center justify-center transition-colors"
+                                        className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-all"
                                       >
-                                        <X size={14} />
+                                        <MoreHorizontal size={16} />
                                       </button>
-                                      <button
-                                        onClick={handleEditCommentSubmit}
-                                        className="w-7 h-7 bg-primary hover:bg-primary-dark text-white rounded-full flex items-center justify-center transition-colors shadow-sm"
-                                      >
-                                        <Send size={12} className="-ml-0.5" />
-                                      </button>
+
+                                      <AnimatePresence>
+                                        {activeDropdown === `comment_${cmt.id}` && (
+                                          <motion.div
+                                            initial={{ opacity: 0, scale: 0.95, y: -5 }}
+                                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                                            exit={{ opacity: 0, scale: 0.95, y: -5 }}
+                                            className="absolute left-8 top-0 mt-0 w-36 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden z-20"
+                                          >
+                                            {isCommentOwner ? (
+                                              <>
+                                                <button
+                                                  onClick={() => {
+                                                    setEditingComment({ postId: post.id, commentId: cmt.id, content: cmt.content });
+                                                    setEditingCommentText(cmt.content);
+                                                    setActiveDropdown(null);
+                                                  }}
+                                                  className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors text-left font-medium"
+                                                >
+                                                  <Edit size={14} /> Chỉnh sửa
+                                                </button>
+                                                <button
+                                                  onClick={() => {
+                                                    showNotification({
+                                                      type: 'confirm',
+                                                      message: 'Bạn có chắc muốn xóa bình luận này?',
+                                                      onConfirm: () => {
+                                                        deleteComment(post.id, cmt.id);
+                                                      }
+                                                    });
+                                                    setActiveDropdown(null);
+                                                  }}
+                                                  className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-left font-medium"
+                                                >
+                                                  <Trash2 size={14} /> Xóa
+                                                </button>
+                                              </>
+                                            ) : (
+                                              <button
+                                                onClick={() => {
+                                                  setReportTarget({ type: 'comment', targetId: { postId: post.id, commentId: cmt.id }, snippet: cmt.content.substring(0, 50) + '...' });
+                                                  setShowReportModal(true);
+                                                  setActiveDropdown(null);
+                                                }}
+                                                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 transition-colors text-left font-medium"
+                                              >
+                                                <Flag size={14} /> Báo cáo
+                                              </button>
+                                            )}
+                                          </motion.div>
+                                        )}
+                                      </AnimatePresence>
                                     </div>
-                                  </div>
-                                ) : (
-                                  <div className="bg-gray-100 dark:bg-gray-700/50 rounded-2xl px-4 py-2.5 max-w-[85%] group-hover:bg-gray-200 dark:group-hover:bg-gray-600 transition-colors">
-                                    <strong className="block text-sm font-semibold text-gray-900 dark:text-white mb-0.5">
-                                      {cmt.author} <span className="text-xs font-normal text-gray-500 ml-1.5">{formatTimeAgo(cmt.createdAt)}</span>
-                                    </strong>
-                                    <span className="text-gray-800 dark:text-gray-200 text-sm whitespace-pre-wrap">{cmt.content}</span>
-                                  </div>
-                                )}
+                                  )}
+                                </div>
 
-                                {/* Comment Options Dropdown */}
+                                {/* Comment React & Reply actions */}
                                 {!editingComment && (
-                                  <div className="relative flex items-center">
+                                  <div className="flex items-center gap-4 mt-1 ml-3 text-xs font-semibold text-gray-500 dark:text-gray-400">
                                     <button
-                                      onClick={() => {
-                                        if (activeDropdown === `comment_${cmt.id}`) {
-                                          setActiveDropdown(null);
-                                        } else {
-                                          setActiveDropdown(`comment_${cmt.id}`);
-                                        }
-                                      }}
-                                      className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-all"
+                                      type="button"
+                                      onClick={() => handleLikeComment(post.id, cmt.id)}
+                                      className={`inline-flex items-center gap-1 hover:text-primary transition-colors cursor-pointer ${hasLikedComment ? 'text-primary' : ''}`}
                                     >
-                                      <MoreHorizontal size={16} />
+                                      <ThumbsUp size={12} className={hasLikedComment ? 'fill-primary' : ''} />
+                                      <span>Thích</span>
+                                      {(cmt.likes || 0) > 0 && <span>({cmt.likes})</span>}
                                     </button>
-
-                                    <AnimatePresence>
-                                      {activeDropdown === `comment_${cmt.id}` && (
-                                        <motion.div
-                                          initial={{ opacity: 0, scale: 0.95, y: -5 }}
-                                          animate={{ opacity: 1, scale: 1, y: 0 }}
-                                          exit={{ opacity: 0, scale: 0.95, y: -5 }}
-                                          className="absolute left-8 top-0 mt-0 w-36 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden z-20"
-                                        >
-                                          {user && cmt.author === user.name ? (
-                                            <>
-                                              <button
-                                                onClick={() => {
-                                                  setEditingComment({ postId: post.id, commentId: cmt.id, content: cmt.content });
-                                                  setEditingCommentText(cmt.content);
-                                                  setActiveDropdown(null);
-                                                }}
-                                                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors text-left font-medium"
-                                              >
-                                                <Edit size={14} /> Chỉnh sửa
-                                              </button>
-                                              <button
-                                                onClick={() => {
-                                                  showNotification({
-                                                    type: 'confirm',
-                                                    message: 'Bạn có chắc muốn xóa bình luận này?',
-                                                    onConfirm: () => {
-                                                      deleteComment(post.id, cmt.id);
-                                                    }
-                                                  });
-                                                  setActiveDropdown(null);
-                                                }}
-                                                className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-left font-medium"
-                                              >
-                                                <Trash2 size={14} /> Xóa
-                                              </button>
-                                            </>
-                                          ) : (
-                                            <button
-                                              onClick={() => {
-                                                setReportTarget({ type: 'comment', targetId: { postId: post.id, commentId: cmt.id }, snippet: cmt.content.substring(0, 50) + '...' });
-                                                setShowReportModal(true);
-                                                setActiveDropdown(null);
-                                              }}
-                                              className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 transition-colors text-left font-medium"
-                                            >
-                                              <Flag size={14} /> Báo cáo
-                                            </button>
-                                          )}
-                                        </motion.div>
-                                      )}
-                                    </AnimatePresence>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartReply(post.id, cmt)}
+                                      className="inline-flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
+                                    >
+                                      <CornerDownRight size={12} />
+                                      <span>Phản hồi</span>
+                                    </button>
                                   </div>
                                 )}
                               </div>
-
                             </div>
-                          ))}
+                          )})}
 
                           {/* Add Comment */}
-                          <div className="flex gap-3 items-center mt-4">
-                            <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 bg-gray-200">
-                              {user?.avatar ? (
-                                <img src={user.avatar} alt="Avatar" className="w-full h-full object-cover" />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center bg-gray-400 text-white text-xs font-bold">{user ? user.name.charAt(0) : 'U'}</div>
-                              )}
-                            </div>
-                            <div className="flex-1 relative">
-                              <input
-                                type="text"
-                                placeholder="Viết bình luận..."
-                                className="w-full bg-gray-100 dark:bg-gray-700 border-transparent rounded-full px-4 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary"
-                                value={commentInput[post.id] || ''}
-                                onChange={(e) => setCommentInput({ ...commentInput, [post.id]: e.target.value })}
-                                onKeyPress={(e) => {
-                                  if (e.key === 'Enter') {
+                          <div className="mt-4 space-y-2">
+                            {replyingTo[post.id] && (
+                              <div className="ml-11 flex items-center justify-between bg-primary/10 text-primary text-xs font-semibold px-3 py-1.5 rounded-lg">
+                                <span className="flex items-center gap-1.5">
+                                  <CornerDownRight size={13} />
+                                  Đang phản hồi <strong>{replyingTo[post.id].author}</strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyingTo(prev => {
+                                    const next = { ...prev };
+                                    delete next[post.id];
+                                    return next;
+                                  })}
+                                  className="hover:bg-primary/20 rounded-full p-0.5 transition-colors cursor-pointer"
+                                  title="Hủy phản hồi"
+                                >
+                                  <X size={13} />
+                                </button>
+                              </div>
+                            )}
+                            <div className="flex gap-3 items-center">
+                              <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 bg-gray-200">
+                                {user?.avatar ? (
+                                  <img src={user.avatar} alt="Avatar" className="w-full h-full object-cover" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-gray-400 text-white text-xs font-bold">{user ? user.name.charAt(0) : 'U'}</div>
+                                )}
+                              </div>
+                              <div className="flex-1 relative">
+                                <input
+                                  ref={el => { commentInputRefs.current[post.id] = el; }}
+                                  type="text"
+                                  placeholder={replyingTo[post.id] ? `Phản hồi ${replyingTo[post.id].author}...` : "Viết bình luận..."}
+                                  className="w-full bg-gray-100 dark:bg-gray-700 border-transparent rounded-full px-4 pr-12 py-2.5 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary"
+                                  value={commentInput[post.id] || ''}
+                                  onChange={(e) => setCommentInput({ ...commentInput, [post.id]: e.target.value })}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleCommentSubmit(post.id);
+                                    }
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
                                     e.preventDefault();
                                     handleCommentSubmit(post.id);
-                                  }
-                                }}
-                              />
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  handleCommentSubmit(post.id);
-                                }}
-                                className="absolute right-2 top-1.5 bottom-1.5 w-8 h-8 bg-primary hover:bg-primary-dark text-white rounded-full flex items-center justify-center transition-colors shadow-sm"
-                              >
-                                <Send size={14} className="-ml-0.5" />
-                              </button>
+                                  }}
+                                  className="absolute right-2 top-1.5 bottom-1.5 w-8 h-8 bg-primary hover:bg-primary-dark text-white rounded-full flex items-center justify-center transition-colors shadow-sm"
+                                >
+                                  <Send size={14} className="-ml-0.5" />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </motion.div>
@@ -1203,7 +1345,9 @@ const Forum = () => {
                   <h4 className="font-bold text-gray-900 dark:text-white">Bình luận</h4>
                   <div className="space-y-5">
                     {(currentDetailedPost.comments || []).filter(cmt => !cmt.isHidden).length > 0 ? (
-                      (currentDetailedPost.comments || []).filter(cmt => !cmt.isHidden).map(cmt => (
+                      (currentDetailedPost.comments || []).filter(cmt => !cmt.isHidden).map(cmt => {
+                        const hasLikedComment = user && Array.isArray(cmt.likedBy) && cmt.likedBy.includes(user.id);
+                        return (
                         <div key={cmt.id} className="flex gap-4 relative group">
                           <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 mt-1">
                             {cmt.avatar ? (
@@ -1212,9 +1356,35 @@ const Forum = () => {
                               <div className="w-full h-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs">{cmt.author.charAt(0)}</div>
                             )}
                           </div>
-                          <div className="bg-gray-100 dark:bg-gray-700/50 rounded-2xl px-4 py-2.5 max-w-[85%]">
-                            <strong className="block text-sm font-bold text-gray-900 dark:text-white mb-0.5">{cmt.author}</strong>
-                            <span className="text-gray-800 dark:text-gray-200 text-[15px]">{cmt.content}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="bg-gray-100 dark:bg-gray-700/50 rounded-2xl px-4 py-2.5 max-w-[85%]">
+                              <strong className="block text-sm font-bold text-gray-900 dark:text-white mb-0.5">{cmt.author}</strong>
+                              {cmt.replyTo && (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary mb-1">
+                                  <CornerDownRight size={12} /> @{cmt.replyTo.author}
+                                </span>
+                              )}
+                              <span className="block text-gray-800 dark:text-gray-200 text-[15px]">{cmt.content}</span>
+                            </div>
+                            <div className="flex items-center gap-4 mt-1 ml-3 text-xs font-semibold text-gray-500 dark:text-gray-400">
+                              <button
+                                type="button"
+                                onClick={() => handleLikeComment(currentDetailedPost.id, cmt.id)}
+                                className={`inline-flex items-center gap-1 hover:text-primary transition-colors cursor-pointer ${hasLikedComment ? 'text-primary' : ''}`}
+                              >
+                                <ThumbsUp size={12} className={hasLikedComment ? 'fill-primary' : ''} />
+                                <span>Thích</span>
+                                {(cmt.likes || 0) > 0 && <span>({cmt.likes})</span>}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartReply(currentDetailedPost.id, cmt)}
+                                className="inline-flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
+                              >
+                                <CornerDownRight size={12} />
+                                <span>Phản hồi</span>
+                              </button>
+                            </div>
                           </div>
                           {user && cmt.author !== user.name && (
                             <button
@@ -1229,7 +1399,7 @@ const Forum = () => {
                             </button>
                           )}
                         </div>
-                      ))
+                      )})
                     ) : (
                       <p className="text-sm text-gray-500 text-center py-4">Chưa có bình luận nào. Hãy là người đầu tiên bình luận!</p>
                     )}
@@ -1238,7 +1408,26 @@ const Forum = () => {
               </div>
 
               {/* Footer / Add Comment */}
-              <div className="p-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40">
+              <div className="p-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 space-y-2">
+                {replyingTo[currentDetailedPost.id] && (
+                  <div className="ml-11 flex items-center justify-between bg-primary/10 text-primary text-xs font-semibold px-3 py-1.5 rounded-lg">
+                    <span className="flex items-center gap-1.5">
+                      <CornerDownRight size={13} />
+                      Đang phản hồi <strong>{replyingTo[currentDetailedPost.id].author}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingTo(prev => {
+                        const next = { ...prev };
+                        delete next[currentDetailedPost.id];
+                        return next;
+                      })}
+                      className="hover:bg-primary/20 rounded-full p-0.5 transition-colors cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
                 <div className="flex gap-3 items-center">
                   <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 bg-gray-200">
                     {user?.avatar ? (
@@ -1249,12 +1438,13 @@ const Forum = () => {
                   </div>
                   <div className="flex-1 relative">
                     <input
+                      ref={modalCommentInputRef}
                       type="text"
-                      placeholder="Viết bình luận..."
-                      className="w-full bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-full px-4 py-2 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                      placeholder={replyingTo[currentDetailedPost.id] ? `Phản hồi ${replyingTo[currentDetailedPost.id].author}...` : "Viết bình luận..."}
+                      className="w-full bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-full px-4 pr-11 py-2 text-sm text-gray-900 dark:text-white outline-none focus:ring-1 focus:ring-primary focus:border-primary"
                       value={commentInput[currentDetailedPost.id] || ''}
                       onChange={(e) => setCommentInput({ ...commentInput, [currentDetailedPost.id]: e.target.value })}
-                      onKeyPress={(e) => {
+                      onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           handleCommentSubmit(currentDetailedPost.id);
